@@ -1164,57 +1164,21 @@
           rebindTree();
           refreshTreeStars();
 
-          // 直近の再生状態を取得（SQLite）
-          let resumeTarget = null;
+          // 起動・リロード時は自動再生せず未選択状態から始める。
+          // SQLite に再生状態がない場合のみ、localStorage の過去データを移行
           try {
             const pbRes = await fetch('/api/playback');
-            if (pbRes.ok) {
-              const pbData = await pbRes.json();
-              if (pbData.playback && pbData.playback.path) {
-                resumeTarget = pbData.playback;
-              }
+            const pbData = pbRes.ok ? await pbRes.json() : null;
+            const raw = localStorage.getItem(VIDEO_KEY);
+            if (pbData && !pbData.playback && raw) {
+              const time = parseFloat(localStorage.getItem(TIME_KEY)) || 0;
+              fetch('/api/playback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: raw, time }),
+              }).catch(() => {});
             }
           } catch (e) {}
-
-          // SQLite にない場合、localStorage からのマイグレーション
-          if (!resumeTarget) {
-            try {
-              const raw = localStorage.getItem(VIDEO_KEY);
-              const time = localStorage.getItem(TIME_KEY);
-              if (raw) {
-                resumeTarget = { path: raw, time: parseFloat(time) || 0 };
-                fetch('/api/playback', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(resumeTarget),
-                }).catch(() => {});
-              }
-            } catch (e) {}
-          }
-
-          if (resumeTarget) {
-            let targetPath = null;
-            const normResumePath = (resumeTarget.path || '').normalize('NFC');
-            const normVideoList = videoList.map((v) => v.normalize('NFC'));
-
-            const exactIdx = normVideoList.indexOf(normResumePath);
-            if (exactIdx !== -1) {
-              targetPath = videoList[exactIdx];
-            } else {
-              // 先頭フォルダの違いを吸収してマッチ
-              const matchIdx = normVideoList.findIndex(
-                (v) =>
-                  v.endsWith('/' + normResumePath) ||
-                  normResumePath.endsWith('/' + v)
-              );
-              if (matchIdx !== -1) {
-                targetPath = videoList[matchIdx];
-              }
-            }
-            if (targetPath) {
-              playVideo(targetPath, resumeTarget.time);
-            }
-          }
         } catch (err) {
           listStatusEl.textContent = '一覧の取得に失敗しました: ' + err.message;
           listStatusEl.className = 'error';
