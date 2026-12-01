@@ -156,6 +156,24 @@
         border-color: var(--accent);
         color: var(--accent);
       }
+      .hide-icon {
+        opacity: 0;
+        margin-left: 0.15rem;
+        padding: 0.1rem 0.35rem;
+        border-radius: 4px;
+        font-size: 0.75rem;
+        color: var(--muted);
+        transition: opacity 0.15s, color 0.15s, background 0.15s;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      .tree-file:hover .hide-icon {
+        opacity: 1;
+      }
+      .hide-icon:hover {
+        background: rgba(255, 255, 255, 0.15);
+        color: var(--text);
+      }
       .search-status {
         width: 100%;
         font-size: 0.75rem;
@@ -544,6 +562,13 @@
             aria-pressed="false"
             title="お気に入りのみ表示"
           >★ のみ</button>
+          <button
+            class="btn btn-sm fav-filter-btn"
+            id="hiddenFilterBtn"
+            type="button"
+            aria-pressed="false"
+            title="非表示にした動画のみ表示"
+          >非表示</button>
           <div class="search-status" id="searchStatus"></div>
         </div>
         <ul class="video-tree" id="videoTree"></ul>
@@ -622,6 +647,7 @@
       const SIDEBAR_WIDTH_KEY = 'video-server-sidebar-width';
 
       let favorites = [];
+      let hiddenSet = new Set(); // NFC 正規化したパス
       const playbackCache = {}; // path -> time
       let saveTimer = null;
       let pendingSave = null;
@@ -708,6 +734,45 @@
           }
         } catch (e) {
           console.error('お気に入りの保存に失敗しました:', e);
+        }
+      }
+
+      async function loadHidden() {
+        try {
+          const res = await fetch('/api/hidden');
+          if (res.ok) {
+            const data = await res.json();
+            hiddenSet = new Set((data.hidden || []).map((p) => p.normalize('NFC')));
+          }
+        } catch (e) {
+          console.error('非表示リストの読み込みに失敗しました:', e);
+        }
+      }
+
+      function isHidden(path) {
+        return !!path && hiddenSet.has(path.normalize('NFC'));
+      }
+
+      async function setHidden(path, hidden) {
+        // 楽観的更新
+        const nfc = path.normalize('NFC');
+        if (hidden) hiddenSet.add(nfc);
+        else hiddenSet.delete(nfc);
+        refreshTreeStars();
+
+        try {
+          const res = await fetch('/api/hidden', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path, hidden }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            hiddenSet = new Set((data.hidden || []).map((p) => p.normalize('NFC')));
+            refreshTreeStars();
+          }
+        } catch (e) {
+          console.error('非表示状態の保存に失敗しました:', e);
         }
       }
 
@@ -914,7 +979,7 @@
             }
           } else {
             const star = isFavorite(n.path) ? '<span data-star style="color:var(--accent)">★ </span>' : '';
-            html += `<li class="tree-file" data-path="${escapeAttr(n.path)}" title="${escapeAttr(n.name)}"><span class="file-label">${star}${escapeHtml(n.name)}</span><span class="open-tab-icon" title="別タブで開く">↗</span></li>`;
+            html += `<li class="tree-file" data-path="${escapeAttr(n.path)}" title="${escapeAttr(n.name)}"><span class="file-label">${star}${escapeHtml(n.name)}</span><span class="open-tab-icon" title="別タブで開く">↗</span><span class="hide-icon"></span></li>`;
           }
         }
         return html;
@@ -949,7 +1014,7 @@
         });
         videoTreeEl.querySelectorAll('.tree-file').forEach((el) => {
           el.addEventListener('click', (e) => {
-            if (e.target.closest('.open-tab-icon')) return;
+            if (e.target.closest('.open-tab-icon, .hide-icon')) return;
             playVideo(el.dataset.path);
           });
         });
@@ -958,6 +1023,13 @@
             e.stopPropagation();
             const path = el.closest('.tree-file')?.dataset.path;
             openInNewTab(path);
+          });
+        });
+        videoTreeEl.querySelectorAll('.hide-icon').forEach((el) => {
+          el.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const path = el.closest('.tree-file')?.dataset.path;
+            if (path) setHidden(path, !isHidden(path));
           });
         });
       }
@@ -978,6 +1050,12 @@
             star.textContent = '★ ';
             label.prepend(star);
           }
+          const hideIcon = el.querySelector('.hide-icon');
+          if (hideIcon) {
+            const hidden = isHidden(el.dataset.path);
+            hideIcon.textContent = hidden ? '表示' : '非表示';
+            hideIcon.title = hidden ? '表示に戻す' : '非表示にする';
+          }
         });
         applyFilter();
       }
@@ -986,7 +1064,9 @@
       const searchInput = document.getElementById('searchInput');
       const favFilterBtn = document.getElementById('favFilterBtn');
       const searchStatusEl = document.getElementById('searchStatus');
+      const hiddenFilterBtn = document.getElementById('hiddenFilterBtn');
       let favOnly = false;
+      let hiddenOnly = false;
 
       // 全角/半角・大文字/小文字・濁点の分離を吸収して比較
       function normalizeForSearch(s) {
@@ -995,24 +1075,26 @@
 
       function applyFilter() {
         const query = normalizeForSearch(searchInput.value.trim());
-        const filtering = query !== '' || favOnly;
+        const filtering = query !== '' || favOnly || hiddenOnly;
         videoTreeEl.classList.toggle('filtering', filtering);
 
         let matchCount = 0;
         videoTreeEl.querySelectorAll('.tree-file').forEach((el) => {
+          // 通常時は非表示の動画を除外し、「非表示」絞り込み時は非表示の動画のみ表示
           const visible =
-            !filtering ||
-            ((!query || normalizeForSearch(el.title).includes(query)) &&
-              (!favOnly || isFavorite(el.dataset.path)));
+            isHidden(el.dataset.path) === hiddenOnly &&
+            (!query || normalizeForSearch(el.title).includes(query)) &&
+            (!favOnly || isFavorite(el.dataset.path));
           el.classList.toggle('filter-hidden', !visible);
           if (visible) matchCount++;
         });
 
-        // 該当ファイルを含まないフォルダは非表示
+        // 該当ファイルを含まないフォルダは非表示（通常時は空フォルダのみ表示を維持）
         videoTreeEl.querySelectorAll('.tree-folder').forEach((el) => {
           const ul = el.nextElementSibling?.tagName === 'UL' ? el.nextElementSibling : null;
-          const visible =
-            !filtering || !!(ul && ul.querySelector('.tree-file:not(.filter-hidden)'));
+          const hasVisibleFile = !!(ul && ul.querySelector('.tree-file:not(.filter-hidden)'));
+          const hasAnyFile = !!(ul && ul.querySelector('.tree-file'));
+          const visible = filtering ? hasVisibleFile : hasVisibleFile || !hasAnyFile;
           el.classList.toggle('filter-hidden', !visible);
           if (ul) ul.classList.toggle('filter-hidden', !visible);
         });
@@ -1037,6 +1119,11 @@
         favFilterBtn.setAttribute('aria-pressed', favOnly ? 'true' : 'false');
         applyFilter();
       });
+      hiddenFilterBtn.addEventListener('click', () => {
+        hiddenOnly = !hiddenOnly;
+        hiddenFilterBtn.setAttribute('aria-pressed', hiddenOnly ? 'true' : 'false');
+        applyFilter();
+      });
 
       function escapeAttr(s) {
         const div = document.createElement('div');
@@ -1053,6 +1140,7 @@
           const [videosRes] = await Promise.all([
             fetch('/api/videos'),
             loadFavorites(),
+            loadHidden(),
           ]);
           if (!videosRes.ok) throw new Error(videosRes.statusText);
           const data = await videosRes.json();
@@ -1074,7 +1162,7 @@
 
           videoTreeEl.innerHTML = renderTree(tree);
           rebindTree();
-          applyFilter();
+          refreshTreeStars();
 
           // 直近の再生状態を取得（SQLite）
           let resumeTarget = null;

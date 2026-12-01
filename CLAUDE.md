@@ -27,7 +27,7 @@ This is a minimal Node.js app: `server.js` (Express backend), `db.js` (SQLite pe
 
 **`db.js`**:
 - SQLite database wrapper using built-in `node:sqlite` (`data.db`, WAL mode enabled).
-- Manages `favorites` and `playback_state` tables.
+- Manages `favorites`, `hidden_videos` (NFC-normalized paths) and `playback_state` tables.
 - Provides functions for reading/updating favorites and playback positions with subsecond accuracy.
 
 **`server.js`** exposes routes:
@@ -37,6 +37,8 @@ This is a minimal Node.js app: `server.js` (Express backend), `db.js` (SQLite pe
 - `GET /api/favorites` — returns JSON array of favorite video paths from SQLite.
 - `POST /api/favorites/toggle` — toggles favorite state for a path in SQLite.
 - `POST /api/favorites/sync` — batch adds favorites (for automatic migration from browser `localStorage`).
+- `GET /api/hidden` — returns JSON array of hidden video paths.
+- `POST /api/hidden` — sets hidden state with JSON `{ path, hidden: boolean }` (files are never deleted; they are only hidden in the UI).
 - `GET /api/playback` — returns playback state (`path` and `time`) for specified path or the most recently played video.
 - `POST /api/playback` — updates/upserts playback position in SQLite.
 - `GET /video?path=<relative>` — streams the requested MP4 with HTTP Range support (single range, suffix ranges, 416 on unsatisfiable) for browser seeking. `resolveVideoPath()` prevents directory traversal (realpath check) and only serves `.mp4` files with no hidden (`.`-prefixed) path segments.
@@ -53,6 +55,7 @@ This is a minimal Node.js app: `server.js` (Express backend), `db.js` (SQLite pe
 - The sidebar width is drag-resizable via a CSS grid resizer column and can be toggled open/closed via the header button or Ctrl+B / Cmd+B (state and width persisted in localStorage).
 - Custom skip buttons: ⏪60s, ⏪30s, 30s⏩, 60s⏩ (note: button labels say 60s/30s but the IDs say rewind30/rewind10 — the labels are the actual skip amounts).
 - Supports opening videos in a new tab via the `↗ 別タブで開く` button or the `↗` icon beside each video.
+- A hover `非表示` / `表示` label beside each video toggles its hidden state. Hidden videos are excluded from the tree by default; the `非表示` filter button shows only hidden videos (combinable with search and ★ のみ). Folders whose files are all hidden are hidden too.
 
 **`public/player.html`** is a minimal player page for opening videos in a separate tab:
 - Fullscreen-style video with audio muted by default.

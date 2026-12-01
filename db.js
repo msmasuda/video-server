@@ -13,6 +13,11 @@ db.exec(`
     created_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime'))
   );
 
+  CREATE TABLE IF NOT EXISTS hidden_videos (
+    path TEXT PRIMARY KEY,
+    created_at TEXT DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime'))
+  );
+
   CREATE TABLE IF NOT EXISTS playback_state (
     path TEXT PRIMARY KEY,
     time REAL NOT NULL DEFAULT 0,
@@ -60,6 +65,10 @@ const stmts = {
   findFavoriteSuffix: db.prepare('SELECT path FROM favorites WHERE path LIKE ? LIMIT 1'),
   addFavorite: db.prepare('INSERT OR IGNORE INTO favorites (path) VALUES (?)'),
   removeFavorite: db.prepare('DELETE FROM favorites WHERE path = ?'),
+
+  getHidden: db.prepare('SELECT path FROM hidden_videos ORDER BY created_at ASC'),
+  addHidden: db.prepare('INSERT OR IGNORE INTO hidden_videos (path) VALUES (?)'),
+  removeHidden: db.prepare('DELETE FROM hidden_videos WHERE path = ?'),
 
   getPlaybackState: db.prepare('SELECT path, time FROM playback_state WHERE path = ?'),
   findPlaybackSuffix: db.prepare('SELECT path, time FROM playback_state WHERE path LIKE ? LIMIT 1'),
@@ -137,6 +146,22 @@ function addFavorites(paths) {
   }
 }
 
+/** 非表示にした動画のパス一覧を取得 */
+function getHidden() {
+  return stmts.getHidden.all().map((row) => row.path);
+}
+
+/** 動画の非表示状態を設定（パスは NFC で保存） */
+function setHidden(videoPath, hidden) {
+  const nfc = videoPath.normalize('NFC');
+  if (hidden) {
+    stmts.addHidden.run(nfc);
+  } else {
+    stmts.removeHidden.run(nfc);
+    if (videoPath !== nfc) stmts.removeHidden.run(videoPath);
+  }
+}
+
 /** 再生位置を取得（videoPath指定時はその動画、未指定時は直近に再生した動画） */
 function getPlayback(videoPath) {
   if (videoPath && typeof videoPath === 'string') {
@@ -183,4 +208,6 @@ module.exports = {
   addFavorites,
   getPlayback,
   savePlayback,
+  getHidden,
+  setHidden,
 };

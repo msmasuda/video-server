@@ -332,6 +332,21 @@ app.post('/api/favorites/sync', (req, res) => {
   res.json({ success: true, favorites: db.getFavorites() });
 });
 
+// 非表示動画一覧 API
+app.get('/api/hidden', (req, res) => {
+  res.json({ hidden: db.getHidden() });
+});
+
+// 非表示状態の設定 API
+app.post('/api/hidden', (req, res) => {
+  const { path: videoPath, hidden } = req.body || {};
+  if (!videoPath || typeof videoPath !== 'string' || typeof hidden !== 'boolean') {
+    return res.status(400).json({ error: 'path and boolean hidden are required' });
+  }
+  db.setHidden(videoPath, hidden);
+  res.json({ hidden: db.getHidden() });
+});
+
 // 再生状態取得 API（path 指定時はその動画、未指定時は直近に再生した動画）
 app.get('/api/playback', (req, res) => {
   const videoPath = req.query.path;
