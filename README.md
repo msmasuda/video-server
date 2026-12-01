@@ -89,6 +89,22 @@ docker compose build --pull
 docker compose up -d
 ```
 
+### 検証環境（192.168.100.2）への Dockge デプロイ
+
+Dockge のスタック `/opt/stacks/video-server` で動かします。URL は `http://192.168.100.2:3000` です。動画はサーバーの `/mnt/videos`（HDD を `ro` でマウント済み）を参照し、イメージはサーバー上でビルドします。
+
+ソースを更新して再起動する手順（Mac のプロジェクト直下で実行）:
+
+```bash
+rsync -az --delete --filter='P .env' --filter='P data/' \
+  --exclude=.git --exclude=node_modules --exclude='data.db*' --exclude=.DS_Store --exclude=.env --exclude=/data \
+  ./ 192.168.100.2:/opt/stacks/video-server/
+ssh 192.168.100.2 'cd /opt/stacks/video-server && docker compose up -d --build'
+```
+
+- `.env` と `data/`（お気に入り・再生位置・非表示リストの SQLite）はサーバー側にあり、rsync で上書き・削除されません。ローカルの `data.db` は転送しません
+- 初回はサーバー側でディレクトリを作り（`sudo mkdir /opt/stacks/video-server && sudo chown $USER: /opt/stacks/video-server`）、rsync 後に `mkdir data` と `.env`（`PORT=3000`、`VIDEO_DIR=/mnt/videos`）を用意します。`data/` を先に作らないと Docker が root 所有で作成し、コンテナの `node` ユーザーが書き込めません
+
 ### 方法 B: Node.js 直接起動
 
 動画フォルダを環境変数 `VIDEO_PATH` で指定して起動します。
