@@ -49,7 +49,7 @@ This is a minimal Node.js app: `server.js` (Express backend), `db.js` (SQLite pe
 - Fetches `/api/videos` and `/api/favorites` on load, renders a collapsible folder tree in the sidebar.
 - Features a built-in Web Folder Picker modal allowing directory navigation and selection on headless/Linux and Mac environments (with an option to invoke macOS Finder dialog when available).
 - Plays videos via `<video src="/video?path=…">` with Range requests handled natively by the browser.
-- Automatically saves playback position to SQLite via throttled `POST /api/playback` (and mirrors to `localStorage`), auto-resumes last played video on next load.
+- Automatically saves playback position to SQLite via throttled `POST /api/playback` (and mirrors to `localStorage`). On load/reload nothing is auto-played (the empty "左の一覧から動画を選んでください" state is shown); selecting a video resumes from its saved position.
 - Migrates any legacy `localStorage` favorites/playback data to SQLite on first load.
 - A sticky search bar at the top of the sidebar filters the tree client-side by file name (partial match, NFKC + case-insensitive) and a "★ のみ" favorites-only toggle; `applyFilter()` hides non-matching files/empty folders via `.filter-hidden` and auto-expands folders while `.filtering` is active. It re-runs after tree render and favorite changes.
 - The sidebar width is drag-resizable via a CSS grid resizer column and can be toggled open/closed via the header button or Ctrl+B / Cmd+B (state and width persisted in localStorage).
